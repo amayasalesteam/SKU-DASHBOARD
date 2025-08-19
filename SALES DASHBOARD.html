@@ -1,0 +1,800 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8"/>
+  <title>Sales Dashboard — Monthly (Jan–Dec)</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <link href="https://cdnjs.cloudflare.com/ajax/libs/bootswatch/5.2.3/flatly/bootstrap.min.css" rel="stylesheet">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/FileSaver.js/2.0.5/FileSaver.min.js"></script>
+  <style>
+    body{padding:14px;background:#f6f8fb}
+    h4{margin-bottom:12px}
+    .card{margin-bottom:12px}
+    .tiny{font-size:13px}
+    .smalltable{font-size:12px;border-collapse:collapse;width:100%}
+    .smalltable th,.smalltable td{border:1px solid #dfe6ee;padding:6px}
+    th{background:#2c6f97;color:#fff;text-align:center}
+    .controls .form-select{height:36px}
+    .subtotal{font-weight:700;background:#fff3cd}
+    #resultsWrap{max-height:62vh;overflow:auto}
+    .compact{font-size:12px}
+    .right{ text-align:right; }
+    .blankcell{color:#000}
+    .btn-group-sm > .btn { padding: .25rem .5rem; font-size: .85rem; }
+    /* Autocomplete dropdown */
+    .ac-wrap{position:relative}
+    .ac-list{position:absolute; z-index:20; top:100%; left:0; right:0; background:#fff; border:1px solid #dfe6ee; border-top:0; max-height:220px; overflow:auto; display:none}
+    .ac-item{padding:6px 8px; cursor:pointer}
+    .ac-item:hover{background:#eef6ff}
+    .report-header h5{margin:0}
+    .report-sub td{padding:3px 6px;border:none}
+    .report-sub .lbl{color:#6c757d}
+  </style>
+</head>
+<body>
+<div class="container">
+  <h4>Sales Dashboard — Monthly Jan–Dec</h4>
+
+  <div class="card p-3">
+    <div class="row g-2">
+      <div class="col-md-6">
+        <label class="tiny">Upload Sales file (.xlsx / .csv)</label>
+        <input id="fileInput" type="file" accept=".xlsx,.xls,.csv" class="form-control" />
+      </div>
+      <div class="col-md-6 tiny text-muted">
+        Make sure file includes a date column (Invoice Date / Order Date) and <strong>Extended Price</strong> (sales).
+      </div>
+    </div>
+  </div>
+
+  <div id="mappingCard" class="card p-3" style="display:none">
+    <div class="tiny mb-2">Confirm or change auto-detected column mapping then click <strong>Apply Mapping</strong></div>
+    <div class="row g-2">
+      <div class="col-md-4"><label class="tiny">Date column</label><select id="map_date" class="form-select"></select></div>
+      <div class="col-md-4"><label class="tiny">Sales column (Extended Price)</label><select id="map_sale" class="form-select"></select></div>
+      <div class="col-md-4"><label class="tiny">Business Unit</label><select id="map_bu" class="form-select"></select></div>
+
+      <div class="col-md-4 mt-2"><label class="tiny">Ship To</label><select id="map_ship" class="form-select"></select></div>
+      <div class="col-md-4 mt-2"><label class="tiny">Ship To Name</label><select id="map_shipname" class="form-select"></select></div>
+      <div class="col-md-4 mt-2"><label class="tiny">Parent Name</label><select id="map_parent" class="form-select"></select></div>
+
+      <div class="col-md-4 mt-2"><label class="tiny">Brand Name</label><select id="map_brand" class="form-select"></select></div>
+      <div class="col-md-4 mt-2"><label class="tiny">Salesperson</label><select id="map_sp" class="form-select"></select></div>
+      <div class="col-md-4 mt-2"><label class="tiny">SKU / Description</label><select id="map_desc" class="form-select"></select></div>
+
+      <!-- NEW invoice-specific mappings -->
+      <div class="col-md-4 mt-2"><label class="tiny">Packing (Description2)</label><select id="map_desc2" class="form-select"></select></div>
+      <div class="col-md-4 mt-2"><label class="tiny">Quantity</label><select id="map_qty" class="form-select"></select></div>
+      <div class="col-md-4 mt-2"><label class="tiny">UOM</label><select id="map_uom" class="form-select"></select></div>
+
+      <div class="col-md-4 mt-2"><label class="tiny">Unit Price</label><select id="map_unitprice" class="form-select"></select></div>
+      <div class="col-md-4 mt-2"><label class="tiny">Currency Code</label><select id="map_currency" class="form-select"></select></div>
+      <div class="col-md-4 mt-2"><label class="tiny">Document No</label><select id="map_docno" class="form-select"></select></div>
+      <div class="col-md-4 mt-2"><label class="tiny">Document Type</label><select id="map_doctype" class="form-select"></select></div>
+    </div>
+
+    <div class="mt-3">
+      <button id="applyMap" class="btn btn-primary btn-sm">Apply Mapping</button>
+      <span id="mapMsg" class="tiny ms-2 text-muted"></span>
+    </div>
+  </div>
+
+  <div id="controls" class="card p-3" style="display:none">
+    <div class="row g-3">
+      <div class="col-md-2"><label class="tiny">Year</label><select id="yearSelect" class="form-select"></select></div>
+
+      <div class="col-md-3"><label class="tiny">Flow</label>
+        <select id="flowSelect" class="form-select">
+          <option value="bu_ship">Business Unit → Ship To Name</option>
+          <option value="salesperson">Salesperson</option>
+          <option value="brand">Brand Name</option>
+          <option value="parent">Parent Name</option>
+        </select>
+      </div>
+
+      <div class="col-md-3"><label class="tiny">Primary Filter</label><select id="primaryFilter" class="form-select"></select></div>
+      <div class="col-md-3"><label class="tiny">Secondary (Ship-To Name)</label><select id="secondaryFilter" class="form-select"></select></div>
+
+      <div class="col-md-1 d-grid"><label class="tiny">&nbsp;</label><button id="btnSubmit" class="btn btn-primary">Submit</button></div>
+
+      <div class="col-md-6">
+        <label class="tiny">Table Type</label>
+        <select id="tableType" class="form-select">
+          <option value="detailed">Detailed</option>
+          <option value="brand">Brand Summary</option>
+          <option value="shipto">Ship-To Summary</option>
+          <option value="invoice">Invoice Report</option>
+        </select>
+      </div>
+
+      <!-- Customer search with autocomplete -->
+      <div class="col-md-6">
+        <label class="tiny">Search Customer (Ship To Name)</label>
+        <div class="ac-wrap">
+          <input id="customerSearch" class="form-control" type="text" placeholder="Type to search..." autocomplete="off" />
+          <div id="acList" class="ac-list"></div>
+        </div>
+        <div class="tiny text-muted">Pick a customer; we'll auto-select it in Secondary Filter.</div>
+      </div>
+
+    </div>
+<div class="row g-3 mt-2"><div class="col-md-12 d-flex justify-content-end gap-2"><input type="date" id="invoiceDatePicker" class="form-control form-control-sm" style="width:auto;"><button id="btnInvoiceReport" class="btn btn-warning btn-sm">Invoice Report</button><button id="btnGRVReport" class="btn btn-danger btn-sm">GRV Report</button></div></div>
+  </div>
+
+  <div id="results" class="card p-3" style="display:none">
+    <div class="d-flex justify-content-between align-items-center mb-2"><button id="backToDashboard" class="btn btn-secondary btn-sm me-2" style="display:none;">Back to Dashboard</button>
+      <div><strong>Results</strong> <span id="info" class="tiny text-muted"></span></div>
+      <div class="btn-group btn-group-sm" role="group" aria-label="export">
+        <button id="exportCurrent" class="btn btn-success">Export XLSX</button>
+      </div>
+    </div>
+    <div id="resultsWrap" class="mt-3"></div>
+  </div>
+
+  <div id="log" class="tiny text-muted mt-2"></div>
+</div>
+
+<script>
+/* ===== Utilities ===== */
+const $ = id => document.getElementById(id);
+const log = txt => { $('log').textContent = txt; };
+
+function parseDateFlexible(v){
+  if (!v) return null;
+  if (v instanceof Date && !isNaN(v)) return v;
+  const s = String(v).trim();
+  if (!s) return null;
+  const d = new Date(s);
+  if (!isNaN(d)) return d;
+  const parts = s.split(/[\/\-\.\s:]+/).filter(Boolean);
+  if (parts.length >= 3){
+    let [p1,p2,p3] = parts;
+    if (p1.length === 4) return new Date(Number(p1), Number(p2)-1, Number(p3));
+    let day = Number(p1), mon = Number(p2), yr = Number(p3);
+    if (yr < 100) yr += 2000;
+    return new Date(yr, mon-1, day);
+  }
+  return null;
+}
+function safeNum(v){ const n = parseFloat(String(v||'').replace(/[^0-9.\-]/g,'')); return isFinite(n) ? n : 0; }
+function escapeHtml(s){ return String(s||''); }
+
+/* ===== Globals ===== */
+let headers = [], rows = [];
+let headerToIdx = {};
+let mapIdx = {};
+let yearsAvailable = [];
+let lastRendered = { aoa: null, filename: 'Filtered_Sales' };
+let allShipToNames = [];
+
+/* ===== File loading ===== */
+$('fileInput').addEventListener('change', (e)=>{
+  const f = e.target.files[0];
+  if (!f) return;
+  log('Loading file...');
+  const reader = new FileReader();
+  const name = (f.name||'').toLowerCase();
+  reader.onload = function(ev){
+    try {
+      let arr;
+      if (name.endsWith('.csv')) {
+        const text = ev.target.result;
+        // CSV -> sheet -> array
+        const wb = XLSX.read(text, {type:'string'});
+        const ws = wb.Sheets[wb.SheetNames[0]];
+        arr = XLSX.utils.sheet_to_json(ws,{header:1,raw:false});
+      } else {
+        const data = new Uint8Array(ev.target.result);
+        const wb = XLSX.read(data, {type:'array'});
+        const ws = wb.Sheets[wb.SheetNames[0]];
+        arr = XLSX.utils.sheet_to_json(ws,{header:1,raw:false});
+      }
+      if (!arr || arr.length === 0) { alert('No data'); return; }
+      onFileLoaded(arr, f.name);
+    } catch(err){ alert('Error reading file: '+ err); console.error(err); }
+  };
+  if (name.endsWith('.csv')) reader.readAsText(f);
+  else reader.readAsArrayBuffer(f);
+});
+
+function onFileLoaded(arr, filename){
+  headers = (arr[0]||[]).map(h => (h===undefined||h===null) ? '' : String(h).trim());
+  headerToIdx = {};
+  headers.forEach((h,i)=> headerToIdx[(h||'').toUpperCase()] = i);
+  rows = arr.slice(1).map(r => {
+    const out=[];
+    for(let i=0;i<headers.length;i++) out[i] = (r && r[i] !== undefined && r[i] !== null) ? r[i] : '';
+    return out;
+  });
+  detectYears();
+  buildMappingUI();
+  $('mappingCard').style.display = '';
+  $('mapMsg').textContent = `Loaded ${rows.length} rows from ${filename}`;
+  log(`Loaded ${rows.length} rows, ${headers.length} columns.`);
+}
+
+/* ===== Mapping UI ===== */
+function buildMappingUI(){
+  const selects = ['map_date','map_sale','map_bu','map_ship','map_shipname','map_parent','map_brand','map_sp','map_desc','map_desc2','map_qty','map_uom','map_unitprice','map_currency','map_docno','map_doctype'];
+  selects.forEach(id => {
+    const sel = $(id);
+    sel.innerHTML = '<option value="">-- none --</option>';
+    headers.forEach(h => { const o = document.createElement('option'); o.value = h; o.text = h; sel.appendChild(o); });
+  });
+  function setIfFound(selId, candidates){
+    for(const c of candidates){
+      for(const hh of headers){
+        if (hh && hh.toUpperCase() === c.toUpperCase()) { $(selId).value = hh; return true; }
+      }
+    }
+    return false;
+  }
+  setIfFound('map_date', ['Invoice Date','Order Date','OrderDate','ORDER DATE','INVOICE DATE']);
+  setIfFound('map_sale', ['Extended Price','ExtendedPrice','EXTENDED PRICE','NET AMOUNT','AMOUNT']);
+  setIfFound('map_bu', ['Business Unit','BusinessUnit','BUSINESS UNIT']);
+  setIfFound('map_ship', ['Ship To','ShipTo','SHIP TO','CUSTOMER CODE']);
+  setIfFound('map_shipname', ['Ship To Name','SHIP TO NAME','Customer Name','CUSTOMER NAME']);
+  setIfFound('map_parent', ['Parent Name','Parent','PARENT NAME']);
+  setIfFound('map_brand', ['Brand Name','Brand','BRAND NAME']);
+  setIfFound('map_sp', ['Salesperson','Salesperson Name','SALESPERSON','SALES PERSON']);
+  setIfFound('map_desc', ['Description','DESCRIPTION','SKU','ITEM DESCRIPTION']);
+  setIfFound('map_desc2', ['Description2','DESCRIPTION2','Packing','PACKING']);
+  setIfFound('map_qty', ['Quantity','QTY','QUANTITY']);
+  setIfFound('map_uom', ['UOM','Unit of Measure','UNIT']);
+  setIfFound('map_unitprice', ['Unit Price','UNIT PRICE','PRICE']);
+  setIfFound('map_currency', ['Currency Code','CURRENCY CODE','CURRENCY']);
+  setIfFound('map_docno', ['Document No','DOC NO','INVOICE NO','Invoice Number']);
+  setIfFound('map_doctype', ['Document Type','DOC TYPE','INVOICE TYPE','TYPE']);
+
+  $('applyMap').onclick = applyMapping;
+  $('mapMsg').textContent = 'Confirm mappings then click Apply Mapping.';
+}
+
+/* ===== Years detection ===== */
+function detectYears(){
+  const dateCandidates = [];
+  for (const h of headers) if (h && h.toUpperCase().includes('DATE')) dateCandidates.push(headerToIdx[h.toUpperCase()]);
+  if (dateCandidates.length === 0) for (let i=0;i<Math.min(5, headers.length); i++) dateCandidates.push(i);
+  const yset = new Set();
+  rows.forEach(r=>{
+    for(const ci of dateCandidates){
+      const d = parseDateFlexible(r[ci]);
+      if (d) { yset.add(d.getFullYear()); break; }
+    }
+  });
+  yearsAvailable = Array.from(yset).sort((a,b)=>b-a);
+  if (yearsAvailable.length === 0) yearsAvailable = [new Date().getFullYear()];
+}
+
+/* ===== Apply mapping ===== */
+function applyMapping(){
+  function findIdx(val){ if(!val) return -1; const key = val.toUpperCase(); return headerToIdx[key] !== undefined ? headerToIdx[key] : -1; }
+  mapIdx.date = findIdx($('map_date').value);
+  mapIdx.sale = findIdx($('map_sale').value);
+  mapIdx.bu = findIdx($('map_bu').value);
+  mapIdx.ship = findIdx($('map_ship').value);
+  mapIdx.shipname = findIdx($('map_shipname').value);
+  mapIdx.parent = findIdx($('map_parent').value);
+  mapIdx.brand = findIdx($('map_brand').value);
+  mapIdx.sp = findIdx($('map_sp').value);
+  mapIdx.desc = findIdx($('map_desc').value);
+  // new invoice fields
+  mapIdx.desc2 = findIdx($('map_desc2').value);
+  mapIdx.qty = findIdx($('map_qty').value);
+  mapIdx.uom = findIdx($('map_uom').value);
+  mapIdx.unitprice = findIdx($('map_unitprice').value);
+  mapIdx.currency = findIdx($('map_currency').value);
+  mapIdx.docno = findIdx($('map_docno').value);
+  mapIdx.doctype = findIdx($('map_doctype').value);
+
+  if (mapIdx.sale === -1 && !confirm('Extended Price (sales) not found. Continue?')) return;
+  if (mapIdx.date === -1 && !confirm('Date column not found. Continue?')) return;
+
+  // populate year select
+  const ys = $('yearSelect'); ys.innerHTML = '';
+  detectYears();
+  yearsAvailable.forEach(y => { const o=document.createElement('option'); o.value=y; o.text=y; ys.appendChild(o); });
+  ys.value = yearsAvailable[0] || new Date().getFullYear();
+
+  $('mappingCard').style.display = 'none';
+  $('controls').style.display = '';
+  buildPrimaryLists();
+  buildCustomerAutocomplete();
+  log('Mapping applied. Choose filters and click Submit.');
+}
+
+/* ===== Helpers ===== */
+function uniqueValuesForIndex(colIdx){
+  if (colIdx === undefined || colIdx < 0) return [];
+  const s = new Set();
+  rows.forEach(r => { const v = r[colIdx]; if (v!==undefined && v!==null && String(v).trim()!=='') s.add(String(v).trim()); });
+  return Array.from(s).sort((a,b)=> (''+a).localeCompare(''+b));
+}
+function fillSelect(id, arr){
+  const sel = $(id); sel.innerHTML = ''; sel.appendChild(Object.assign(document.createElement('option'), {value:'', text:'-- All --'}));
+  arr.forEach(v => sel.appendChild(Object.assign(document.createElement('option'), {value:v, text:v})));
+}
+
+/* ===== Primary filter lists ===== */
+function buildPrimaryLists(){
+  fillSelect('primaryFilter', uniqueValuesForIndex(mapIdx.bu));
+  fillSelect('secondaryFilter', []);
+  $('flowSelect').onchange = function(){
+    const f = this.value;
+    if (f === 'bu_ship') fillSelect('primaryFilter', uniqueValuesForIndex(mapIdx.bu));
+    else if (f === 'salesperson') fillSelect('primaryFilter', uniqueValuesForIndex(mapIdx.sp));
+    else if (f === 'brand') fillSelect('primaryFilter', uniqueValuesForIndex(mapIdx.brand));
+    else if (f === 'parent') fillSelect('primaryFilter', uniqueValuesForIndex(mapIdx.parent));
+    fillSelect('secondaryFilter', []);
+  };
+  $('primaryFilter').onchange = function(){
+    if ($('flowSelect').value === 'bu_ship'){
+      const bu = this.value; const shipSet = new Set();
+      rows.forEach(r=>{
+        if (mapIdx.bu>=0 && String(r[mapIdx.bu]).trim() === bu){
+          const v = (mapIdx.shipname>=0 ? r[mapIdx.shipname] : (mapIdx.ship>=0? r[mapIdx.ship] : ''));
+          if (v) shipSet.add(String(v).trim());
+        }
+      });
+      fillSelect('secondaryFilter', Array.from(shipSet).sort());
+    }
+  };
+}
+
+/* ===== Autocomplete ===== */
+function buildCustomerAutocomplete(){
+  allShipToNames = uniqueValuesForIndex(mapIdx.shipname);
+  const input = $('customerSearch');
+  const list = $('acList');
+  function closeList(){ list.style.display = 'none'; list.innerHTML = ''; }
+  input.addEventListener('input', function(){
+    const q = this.value.trim().toLowerCase();
+    if (!q){ closeList(); return; }
+    const matches = allShipToNames.filter(n => n.toLowerCase().includes(q)).slice(0, 50);
+    if (matches.length === 0){ closeList(); return; }
+    list.innerHTML = matches.map(m => `<div class="ac-item" data-v="${m.replace(/"/g,'&quot;')}">${m}</div>`).join('');
+    list.style.display = 'block';
+  });
+  list.addEventListener('click', function(e){
+    const item = e.target.closest('.ac-item'); if (!item) return;
+    const val = item.getAttribute('data-v');
+    input.value = val;
+    closeList();
+    // Force BU flow and set secondary filter
+    $('flowSelect').value = 'bu_ship';
+    // If primary not selected, try to auto-detect BU for that Ship To Name (pick the most frequent BU)
+    let buCounts = {};
+    rows.forEach(r=>{
+      if (String(r[mapIdx.shipname]).trim() === val){
+        const bu = String(r[mapIdx.bu]||'').trim();
+        if (!bu) return; buCounts[bu] = (buCounts[bu]||0)+1;
+      }
+    });
+    let bestBU = Object.keys(buCounts).sort((a,b)=>buCounts[b]-buCounts[a])[0] || '';
+    if (bestBU){
+      $('primaryFilter').value = bestBU;
+      // Populate secondary list for that BU
+      const shipSet = new Set();
+      rows.forEach(r=>{ if (String(r[mapIdx.bu]).trim()===bestBU){ const v = r[mapIdx.shipname]; if (v) shipSet.add(String(v).trim()); }});
+      fillSelect('secondaryFilter', Array.from(shipSet).sort());
+    }
+    $('secondaryFilter').value = val;
+  });
+  document.addEventListener('click', (e)=>{ if (!$('customerSearch').contains(e.target) && !$('acList').contains(e.target)) closeList(); });
+}
+
+/* ===== Submit handler ===== */
+$('btnSubmit').onclick = function(){
+  const year = Number($('yearSelect').value);
+  const flow = $('flowSelect').value;
+  const primary = $('primaryFilter').value;
+  const secondary = $('secondaryFilter').value;
+  const tableType = $('tableType').value;
+
+  // filter rows by year & filters
+  const dateIdx = mapIdx.date;
+  const dr = [];
+  for (let r=0;r<rows.length;r++){
+    const row = rows[r];
+    const d = parseDateFlexible(row[dateIdx]);
+    if (!d) continue;
+    if (d.getFullYear() !== year) continue;
+
+    if (flow === 'bu_ship'){
+      if (primary && primary !== '') {
+        if (mapIdx.bu < 0 || String(row[mapIdx.bu]).trim() !== primary) continue;
+      }
+      if (secondary && secondary !== ''){
+        const sVal = mapIdx.shipname>=0 ? r[mapIdx.shipname] : (mapIdx.ship>=0? r[mapIdx.ship] : '');
+        if (String(sVal).trim() !== secondary) continue;
+      }
+    } else if (flow === 'salesperson'){
+      if (primary && primary !== '') {
+        if (mapIdx.sp<0 || String(row[mapIdx.sp]).trim() !== primary) continue;
+      }
+    } else if (flow === 'brand'){
+      if (primary && primary !== '') {
+        if (mapIdx.brand<0 || String(row[mapIdx.brand]).trim() !== primary) continue;
+      }
+    } else if (flow === 'parent'){
+      if (primary && primary !== '') {
+        if (mapIdx.parent<0 || String(row[mapIdx.parent]).trim() !== primary) continue;
+      }
+    }
+    dr.push(row);
+  }
+
+  renderTables(dr, Number($('yearSelect').value), tableType);
+};
+
+/* ===== Render tables & build AOAs for export ===== */
+function renderTables(filteredRows, year, tableType){
+  $('results').style.display = '';
+  $('info').textContent = `${filteredRows.length} rows for ${year} — ${tableType}`;
+
+  const dateIdx = mapIdx.date;
+  const saleIdx = mapIdx.sale;
+
+  const monthLabels = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+
+  // We'll build AOA (array of arrays) explicitly so export uses same content
+  const aoa = [];
+  let headerRow = [];
+
+  if (tableType === 'invoice'){
+    headerRow = ['Sl.No','Business Unit','Salesperson','Invoice Date','Invoice Number (Document No + Type)','Customer Code (Ship To)','Customer Name (Ship To Name)','SKU (Description)','Packing (Description2)','Qty (Quantity + UOM)','Unit Price','Total Amount (Extended Price + Currency Code)'];
+    aoa.push(headerRow);
+
+    // Build invoice rows (no monthly spread; one line per record)
+    let idx = 0; let grandTotal = 0;
+    filteredRows.forEach(r=>{
+      const d = parseDateFlexible(r[dateIdx]); if (!d) return;
+      if (d.getFullYear() !== year) return;
+      idx++;
+      const docNo = mapIdx.docno>=0 ? String(r[mapIdx.docno]||'') : '';
+      const docType = mapIdx.doctype>=0 ? String(r[mapIdx.doctype]||'') : '';
+      // Updated to show Document Type + Document Number
+      const invNum = (docNo || docType) ? `${docType} ${docNo}` : '';
+
+      const qty = (mapIdx.qty>=0 ? String(r[mapIdx.qty]||'') : '');
+      const uom = (mapIdx.uom>=0 ? String(r[mapIdx.uom]||'') : '');
+      const qtyUom = (qty || uom) ? `${qty}${uom? ' '+uom: ''}` : '';
+      const unitPrice = (mapIdx.unitprice>=0 ? r[mapIdx.unitprice] : '');
+      const sale = safeNum(r[saleIdx]);
+      const curr = (mapIdx.currency>=0 ? String(r[mapIdx.currency]||'') : '');
+      grandTotal += sale;
+
+      const rowOut = [
+        idx,
+        escapeHtml(r[mapIdx.bu]||''),
+        escapeHtml(r[mapIdx.sp]||''),
+        d ? d.toISOString().slice(0,10) : '',
+        escapeHtml(invNum),
+        escapeHtml(r[mapIdx.ship]||''),
+        escapeHtml(r[mapIdx.shipname]||''),
+        escapeHtml(r[mapIdx.desc]||''),
+        escapeHtml(mapIdx.desc2>=0 ? (r[mapIdx.desc2]||'') : ''),
+        escapeHtml(qtyUom),
+        (unitPrice!=='' && unitPrice!==null ? Number(safeNum(unitPrice)).toFixed(2) : ''),
+        (Math.abs(sale) > 0.00001 ? `${Number(sale).toFixed(2)}${curr? ' '+curr: ''}` : '')
+      ];
+      aoa.push(rowOut);
+    });
+
+    // Grand total row
+    const gtRow = new Array(headerRow.length).fill('');
+    gtRow[0] = 'Grand Total';
+    gtRow[headerRow.length-1] = (Math.abs(grandTotal) > 0.00001 ? Number(grandTotal).toFixed(2) : '');
+    aoa.push(gtRow);
+
+    // Build header HTML (title + subheader from unique values)
+    const uniq = (idx)=>{
+      const set = new Set(filteredRows.map(r=> String(r[idx]||'').trim()).filter(Boolean));
+      if (set.size === 1) return Array.from(set)[0];
+      if (set.size > 1) return 'Multiple';
+      return '';
+    };
+    const buVal = (mapIdx.bu>=0 ? uniq(mapIdx.bu) : '');
+    const spVal = (mapIdx.sp>=0 ? uniq(mapIdx.sp) : '');
+    const dtVal = (dateIdx>=0 ? 'Multiple' : '');
+    const dnVal = (mapIdx.docno>=0 ? uniq(mapIdx.docno) : '');
+    const ccVal = (mapIdx.ship>=0 ? uniq(mapIdx.ship) : '');
+    const cnVal = (mapIdx.shipname>=0 ? uniq(mapIdx.shipname) : '');
+
+    // HTML render
+    let html = '';
+    html += '<div class="report-header mb-2"><h5>AMAYA INVOICE REPORT</h5></div>';
+    html += '<table class="smalltable report-sub mb-2">\n<tbody>'+
+            `<tr><td class="lbl">Business Unit:</td><td>${escapeHtml(buVal)}</td><td class="lbl">Salesperson:</td><td>${escapeHtml(spVal)}</td></tr>`+
+            `<tr><td class="lbl">Invoice Date:</td><td>${escapeHtml(dtVal)}</td><td class="lbl">Invoice Number:</td><td>${escapeHtml(dnVal)}</td></tr>`+
+            `<tr><td class="lbl">Customer Code (Ship To):</td><td>${escapeHtml(ccVal)}</td><td class="lbl">Customer Name (Ship To Name):</td><td>${escapeHtml(cnVal)}</td></tr>`+
+            '</tbody></table>';
+
+    // Table HTML
+    html += '<div class="table-responsive"><table class="smalltable compact" id="resultTable"><thead><tr>';
+    headerRow.forEach(h => html += `<th>${escapeHtml(h)}</th>`);
+    html += '</tr></thead><tbody>';
+    for (let r=1; r<aoa.length; r++){
+      const row = aoa[r];
+      const isGT = (row[0] === 'Grand Total');
+      html += `<tr${isGT? ' class="subtotal"': ''}>`;
+      row.forEach((cell,cIdx) => {
+        const isNumCol = (cIdx >= headerRow.length - 2) || cIdx === 0 ? 'right' : '';
+        html += `<td class="${isNumCol}">${escapeHtml(cell)}</td>`;
+      });
+      html += '</tr>';
+    }
+    html += '</tbody></table></div>';
+
+    $('resultsWrap').innerHTML = html;
+
+    // Save
+    lastRendered.aoa = aoa;
+    lastRendered.filename = `Invoice_Report_${year}`;
+    return; // exit invoice branch
+  }
+
+  /* ===== Other table types (existing logic) ===== */
+  const fmtCell = v => (v && Math.abs(v) > 0.00001) ? Number(v).toFixed(2) : '';
+
+  if (tableType === 'detailed'){
+    headerRow = ['Sl.No','Ship To','Ship To Name','Business Unit','Description','Description2','Brand Name','Salesperson', ...monthLabels, 'Total Sales'];
+  } else if (tableType === 'brand'){
+    headerRow = ['Sl.No','Ship To','Ship To Name','Business Unit','Brand Name','Salesperson', ...monthLabels, 'Total Sales'];
+  } else { // shipto
+    headerRow = ['Sl.No','Ship To','Ship To Name','Business Unit','Salesperson', ...monthLabels, 'Total Sales'];
+  }
+  aoa.push(headerRow);
+
+  if (tableType === 'detailed'){
+    let grand = Array.from({length:12},()=>0);
+    let grandTotal = 0;
+    filteredRows.forEach((r, idx) => {
+      const d = parseDateFlexible(r[dateIdx]); const mon = d? d.getMonth(): null;
+      const sale = safeNum(r[saleIdx]);
+      const monthsArr = Array.from({length:12}, (_,m) => (mon===m? sale: 0));
+      monthsArr.forEach((v,m)=>{ grand[m]+=v; grandTotal+=v; });
+
+      const rowOut = [
+        idx+1,
+        escapeHtml(r[mapIdx.ship]||''),
+        escapeHtml(r[mapIdx.shipname]||''),
+        escapeHtml(r[mapIdx.bu]||''),
+        escapeHtml(r[mapIdx.desc]||''),
+        escapeHtml(mapIdx.desc2>=0 ? (r[mapIdx.desc2]||'') : ''),
+        escapeHtml(r[mapIdx.brand]||''),
+        escapeHtml(r[mapIdx.sp]||''),
+        ...monthsArr.map(v => (Math.abs(v) > 0.00001 ? Number(v).toFixed(2) : '')),
+        (monthsArr.reduce((a,b)=>a+b,0) > 0 ? monthsArr.reduce((a,b)=>a+b,0).toFixed(2) : '')
+      ];
+      aoa.push(rowOut);
+    });
+    const subtotalRow = [];
+    const subtotalLabelCols = 8; // number of cols before months in detailed
+    for (let i=0;i<subtotalLabelCols;i++) subtotalRow.push(i===0? 'Subtotal' : '');
+    grand.forEach(v => subtotalRow.push((Math.abs(v) > 0.00001 ? Number(v).toFixed(2) : '')));
+    subtotalRow.push((Math.abs(grandTotal) > 0.00001 ? Number(grandTotal).toFixed(2) : ''));
+    aoa.push(subtotalRow);
+
+  } else {
+    // aggregate by key
+    const agg = {};
+    filteredRows.forEach(r=>{
+      const d = parseDateFlexible(r[dateIdx]);
+      if (!d || d.getFullYear() !== year) return;
+      const m = d.getMonth();
+      let keyParts;
+      if (tableType === 'brand'){
+        keyParts = [ (r[mapIdx.ship]||''), (r[mapIdx.shipname]||''), (r[mapIdx.bu]||''), (r[mapIdx.brand]||''), (r[mapIdx.sp]||'') ];
+      } else {
+        keyParts = [ (r[mapIdx.ship]||''), (r[mapIdx.shipname]||''), (r[mapIdx.bu]||''), (r[mapIdx.sp]||'') ];
+      }
+      const key = keyParts.join('|||');
+      if (!agg[key]) agg[key] = {parts:keyParts, months:Array.from({length:12},()=>0), total:0};
+      const sale = safeNum(r[saleIdx]);
+      if (m>=0 && m<=11) { agg[key].months[m]+= sale; agg[key].total += sale; }
+    });
+
+    const grand = Array.from({length:12},()=>0);
+    let grandTotal = 0;
+    let idx = 0;
+    for (const k in agg){
+      idx++;
+      const a = agg[k];
+      const rowOut = [];
+      if (tableType === 'brand'){
+        rowOut.push(idx);
+        rowOut.push(escapeHtml(a.parts[0]||''));
+        rowOut.push(escapeHtml(a.parts[1]||''));
+        rowOut.push(escapeHtml(a.parts[2]||''));
+        rowOut.push(escapeHtml(a.parts[3]||''));
+        rowOut.push(escapeHtml(a.parts[4]||''));
+      } else {
+        rowOut.push(idx);
+        rowOut.push(escapeHtml(a.parts[0]||''));
+        rowOut.push(escapeHtml(a.parts[1]||''));
+        rowOut.push(escapeHtml(a.parts[2]||''));
+        rowOut.push(escapeHtml(a.parts[3]||''));
+      }
+      a.months.forEach((v,m)=>{ rowOut.push((Math.abs(v)>0.00001? Number(v).toFixed(2):'')); grand[m]+=v; });
+      rowOut.push((Math.abs(a.total)>0.00001? Number(a.total).toFixed(2):''));
+      grandTotal += a.total;
+      aoa.push(rowOut);
+    }
+    const subtotalLabelCols = (tableType === 'brand') ? 6 : 5;
+    const subtotalRow = [];
+    for (let i=0;i<subtotalLabelCols;i++) subtotalRow.push(i===0? 'Subtotal' : '');
+    grand.forEach(v => subtotalRow.push((Math.abs(v)>0.00001? Number(v).toFixed(2):'')));
+    subtotalRow.push((Math.abs(grandTotal)>0.00001? Number(grandTotal).toFixed(2):''));
+    aoa.push(subtotalRow);
+  }
+
+  // Save last rendered AOA for export (filename includes type and year)
+  lastRendered.aoa = aoa;
+  lastRendered.filename = `Filtered_${tableType}_${year}`;
+
+  // Build HTML table for display (same content)
+  let html = '<div class="table-responsive"><table class="smalltable compact" id="resultTable"><thead><tr>';
+  headerRow.forEach(h => html += `<th>${escapeHtml(h)}</th>`);
+  html += '</tr></thead><tbody>';
+  for (let r=1; r<aoa.length; r++){
+    const row = aoa[r];
+    const isSubtotal = (row[0] === 'Subtotal');
+    html += `<tr${isSubtotal? ' class="subtotal"': ''}>`;
+    row.forEach((cell,cIdx) => {
+      const cls = ( (cIdx >= headerRow.length - 13) ? 'right' : ''); // right-align month cols + total
+      html += `<td class="${cls}">${escapeHtml(cell)}</td>`;
+    });
+    html += '</tr>';
+  }
+  html += '</tbody></table></div>';
+  $('resultsWrap').innerHTML = html;
+}
+
+
+// ===== Dedicated Invoice Report & GRV Report =====
+function runSpecialReport(mode) {
+  const dateStr = document.getElementById('invoiceDatePicker').value;
+  if (!dateStr) { alert('Please select a date first'); return; }
+  const selectedDate = new Date(dateStr);
+  selectedDate.setHours(0,0,0,0);
+
+  const dr = [];
+  const dateIdx = mapIdx.date;
+  const typeIdx = mapIdx.doctype;
+  for (let r=0; r<rows.length; r++){
+    const row = rows[r];
+    const d = parseDateFlexible(row[dateIdx]);
+    if (!d) continue;
+    d.setHours(0,0,0,0);
+    if (d.getTime() !== selectedDate.getTime()) continue;
+    if (mode === 'invoice' && String(row[typeIdx]).trim() !== 'RI') continue;
+    if (mode === 'grv' && String(row[typeIdx]).trim() !== 'RM') continue;
+    dr.push(row);
+  }
+
+  renderInvoiceOrGRV(dr, mode, selectedDate);
+}
+
+function renderInvoiceOrGRV(filteredRows, mode, exactDate) {
+  // Headers without bracket text
+  let headerRow = ['Sl.No','Business Unit','Salesperson','Invoice Date','Invoice Number','Customer Code','Customer Name','SKU','Packing','Qty','Unit Price','Total Amount'];
+  const aoa = [headerRow];
+
+  const dateIdx = mapIdx.date;
+  const saleIdx = mapIdx.sale;
+  let idx = 0; let grandTotal = 0;
+
+  // Sort by Salesperson
+  filteredRows.sort((a,b)=> String(a[mapIdx.sp]||'').localeCompare(String(b[mapIdx.sp]||'')) );
+
+  filteredRows.forEach(r=>{
+    const d = parseDateFlexible(r[dateIdx]);
+    idx++;
+    const docNo = mapIdx.docno>=0 ? String(r[mapIdx.docno]||'') : '';
+    const docType = mapIdx.doctype>=0 ? String(r[mapIdx.doctype]||'') : '';
+    // Updated to show Document Type + Document Number
+    const invNum = (docNo || docType) ? `${docType} ${docNo}` : '';
+
+    const qty = (mapIdx.qty>=0 ? String(r[mapIdx.qty]||'') : '');
+    const uom = (mapIdx.uom>=0 ? String(r[mapIdx.uom]||'') : '');
+    const qtyUom = (qty || uom) ? `${qty}${uom? ' '+uom: ''}` : '';
+    const unitPrice = (mapIdx.unitprice>=0 ? r[mapIdx.unitprice] : '');
+    const sale = safeNum(r[saleIdx]);
+    const curr = (mapIdx.currency>=0 ? String(r[mapIdx.currency]||'') : '');
+    grandTotal += sale;
+
+    aoa.push([
+      idx,
+      escapeHtml(r[mapIdx.bu]||''),
+      escapeHtml(r[mapIdx.sp]||''),
+      d ? d.toISOString().slice(0,10) : '',
+      escapeHtml(invNum),
+      escapeHtml(r[mapIdx.ship]||''),
+      escapeHtml(r[mapIdx.shipname]||''),
+      escapeHtml(r[mapIdx.desc]||''),
+      escapeHtml(mapIdx.desc2>=0 ? (r[mapIdx.desc2]||'') : ''),
+      escapeHtml(qtyUom),
+      (unitPrice!=='' && unitPrice!==null ? Number(safeNum(unitPrice)).toFixed(2) : ''),
+      (Math.abs(sale) > 0.00001 ? `${Number(sale).toFixed(2)}${curr? ' '+curr: ''}` : '')
+    ]);
+  });
+
+  // Grand total row
+  const gtRow = new Array(headerRow.length).fill('');
+  gtRow[0] = 'Grand Total';
+  gtRow[headerRow.length-1] = (Math.abs(grandTotal) > 0.00001 ? Number(grandTotal).toFixed(2) : '');
+  aoa.push(gtRow);
+
+  // HTML with Salesperson filter
+  let spList = Array.from(new Set(filteredRows.map(r=> String(r[mapIdx.sp]||'').trim()).filter(Boolean))).sort();
+  let html = `<div class="mb-2"><label class="tiny me-2">Filter Salesperson:</label><select id="spFilter" class="form-select form-select-sm" style="width:auto;display:inline-block"><option value="">-- All --</option>${spList.map(s=>`<option value="${s}">${s}</option>`).join('')}</select></div>`;
+
+  html += '<div class="table-responsive"><table class="smalltable compact" id="resultTable"><thead><tr>';
+  headerRow.forEach(h => html += `<th>${escapeHtml(h)}</th>`);
+  html += '</tr></thead><tbody>';
+  aoa.slice(1).forEach(row => {
+    const isGT = (row[0] === 'Grand Total');
+    html += `<tr${isGT? ' class="subtotal"': ''}>`;
+    row.forEach((cell,cIdx) => {
+      const isNumCol = (cIdx >= headerRow.length - 2) || cIdx === 0 ? 'right' : '';
+      html += `<td class="${isNumCol}">${escapeHtml(cell)}</td>`;
+    });
+    html += '</tr>';
+  });
+  html += '</tbody></table></div>';
+
+  document.getElementById('results').style.display = '';
+  document.getElementById('resultsWrap').innerHTML = html;
+
+  // Salesperson filter logic
+  document.getElementById('spFilter').addEventListener('change', function(){
+    let val = this.value;
+    let trs = document.querySelectorAll('#resultTable tbody tr');
+    trs.forEach(tr=>{
+      if (tr.querySelector('td')?.textContent === 'Grand Total') return;
+      let sp = tr.children[2].textContent;
+      tr.style.display = (!val || sp === val) ? '' : 'none';
+    });
+  });
+
+  lastRendered.aoa = aoa;
+  lastRendered.filename = (mode==='invoice'?'Invoice_Report_':'GRV_Report_') + exactDate.toISOString().slice(0,10);
+}
+
+// Button event handlers
+document.getElementById('btnInvoiceReport').onclick = function(){
+  runSpecialReport('invoice');
+};
+document.getElementById('btnGRVReport').onclick = function(){
+  runSpecialReport('grv');
+};
+
+/* ===== Export using saved AOA ===== */
+$('exportCurrent').onclick = function(){
+  if (!lastRendered.aoa) { alert('No results to export'); return; }
+  const aoa = lastRendered.aoa;
+  const wb = XLSX.utils.book_new();
+  const ws = XLSX.utils.aoa_to_sheet(aoa);
+  ws['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r:0, c:0 }, e: { r: aoa.length-1, c: aoa[0].length-1 } }) };
+  const colCnt = aoa[0].length;
+  ws['!cols'] = Array.from({length:colCnt}, ()=> ({wch:12}));
+  XLSX.utils.book_append_sheet(wb, ws, 'Filtered');
+  XLSX.writeFile(wb, `${lastRendered.filename}.xlsx`);
+  log('Exported ' + `${lastRendered.filename}.xlsx`);
+};
+
+
+// === Back to Dashboard handling ===
+const backBtn = document.getElementById('backToDashboard');
+backBtn.addEventListener('click', () => {
+  document.getElementById('controls').style.display = '';
+  document.getElementById('invoiceDateWrap').style.display = 'none';
+  document.getElementById('results').style.display = 'none';
+  backBtn.style.display = 'none';
+  activeSpecialMode = null;
+});
+</script>
+</body>
+</html>
